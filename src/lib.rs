@@ -1,6 +1,6 @@
 use anyhow::Result;
 use std::sync::Arc;
-use tokio::sync::{Barrier, Mutex, broadcast, mpsc, oneshot};
+use tokio::sync::{Barrier, Mutex, Semaphore, OwnedSemaphorePermit, broadcast, mpsc, oneshot};
 
 #[derive(Debug, Copy, Clone)]
 pub enum GameMessage {
@@ -23,6 +23,7 @@ pub struct Game {
         Arc<Mutex<mpsc::Receiver<PlayerRequest>>>,
         mpsc::Sender<PlayerRequest>,
     ),
+    player_limit: Arc<Semaphore>,
     barrier: Barrier,
 }
 
@@ -33,16 +34,18 @@ impl Game {
         Arc::new(Self {
             broadcast: broadcast::channel(16).0,
             players: (Arc::new(Mutex::new(rx)), tx),
+            player_limit: Arc::new(Semaphore::new(2)),
             barrier: Barrier::new(3),
         })
     }
 
-    pub async fn join(&self) -> PlayerHandle {
+    pub async fn join(&self) -> Result<PlayerHandle> {
+        let _permit = self.player_limit.clone().try_acquire_owned()?;
         let broadcast = Mutex::new(self.broadcast.subscribe());
         let sender = self.players.1.clone();
         self.barrier.wait().await;
 
-        PlayerHandle { sender, broadcast }
+        Ok(PlayerHandle { _permit, sender, broadcast })
     }
 
     pub async fn handle_messages(&self) -> Result<()> {
@@ -63,6 +66,7 @@ impl Game {
 }
 
 pub struct PlayerHandle {
+    _permit: OwnedSemaphorePermit,
     sender: mpsc::Sender<PlayerRequest>,
     broadcast: Mutex<broadcast::Receiver<GameMessage>>,
 }

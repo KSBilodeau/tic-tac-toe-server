@@ -18,7 +18,7 @@ async fn main() -> Result<()> {
 
     let g2 = game.clone();
     set.spawn(async move {
-        let player_handle = g2.join().await;
+        let player_handle = g2.join().await?;
         player_handle.handle_game_messages(1).await?;
 
         Ok::<(), anyhow::Error>(())
@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
 
     let g3 = game.clone();
     set.spawn(async move {
-        let player_handle = g3.join().await;
+        let player_handle = g3.join().await?;
         player_handle.handle_game_messages(2).await?;
 
         Ok::<(), anyhow::Error>(())

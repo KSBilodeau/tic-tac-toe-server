@@ -20,8 +20,8 @@ pub enum PlayerRequest {
 pub struct Game {
     broadcast: broadcast::Sender<GameMessage>,
     players: (
-        Arc<Mutex<mpsc::Receiver<PlayerRequest>>>,
-        mpsc::Sender<PlayerRequest>,
+        Arc<Mutex<mpsc::UnboundedReceiver<PlayerRequest>>>,
+        mpsc::UnboundedSender<PlayerRequest>,
     ),
     player_limit: Arc<Semaphore>,
     barrier: Barrier,
@@ -29,7 +29,7 @@ pub struct Game {
 
 impl Game {
     pub fn new() -> Arc<Self> {
-        let (tx, rx) = mpsc::channel(16);
+        let (tx, rx) = mpsc::unbounded_channel();
 
         Arc::new(Self {
             broadcast: broadcast::channel(16).0,
@@ -67,7 +67,7 @@ impl Game {
 
 pub struct PlayerHandle {
     _permit: OwnedSemaphorePermit,
-    sender: mpsc::Sender<PlayerRequest>,
+    sender: mpsc::UnboundedSender<PlayerRequest>,
     broadcast: Mutex<broadcast::Receiver<GameMessage>>,
 }
 
@@ -87,7 +87,7 @@ impl PlayerHandle {
 
     pub async fn ping(&self, id: u8) -> Result<()> {
         let (tx, rx) = oneshot::channel();
-        self.sender.send(PlayerRequest::Ping(tx)).await?;
+        self.sender.send(PlayerRequest::Ping(tx))?;
         let resp = rx.await?;
 
         match resp {

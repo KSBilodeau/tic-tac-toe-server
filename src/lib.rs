@@ -1,10 +1,11 @@
 use anyhow::Result;
 use std::sync::Arc;
-use tokio::sync::{Barrier, Mutex, Semaphore, OwnedSemaphorePermit, broadcast, mpsc, oneshot};
+use tokio::sync::{Barrier, Mutex, OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot};
 
 #[derive(Debug, Copy, Clone)]
 pub enum GameMessage {
     Ready,
+    Disconnect,
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -15,6 +16,7 @@ pub enum GameResponse {
 #[derive(Debug)]
 pub enum PlayerRequest {
     Ping(oneshot::Sender<GameResponse>),
+    Disconnected,
 }
 
 pub struct Game {
@@ -45,19 +47,37 @@ impl Game {
         let sender = self.players.1.clone();
         self.barrier.wait().await;
 
-        Ok(PlayerHandle { _permit, sender, broadcast })
+        Ok(PlayerHandle {
+            _permit,
+            sender,
+            broadcast,
+        })
     }
 
     pub async fn handle_messages(&self) -> Result<()> {
         self.barrier.wait().await;
         self.broadcast.send(GameMessage::Ready)?;
 
+        let mut disconnected_player_count = 0;
+        let mut have_issued_disconnect = false;
         while let Some(msg) = self.players.0.lock().await.recv().await {
             match msg {
                 PlayerRequest::Ping(resp) => {
                     println!("Received ping from player!\nSending pong...");
-                    resp.send(GameResponse::Pong).map_err(|_| anyhow::anyhow!("Receiver closed!"))?;
+                    resp.send(GameResponse::Pong)
+                        .map_err(|_| anyhow::anyhow!("Receiver closed!"))?;
                 }
+                PlayerRequest::Disconnected => {
+                    disconnected_player_count += 1;
+                    if disconnected_player_count == 2 {
+                        break;
+                    }
+                }
+            }
+
+            if self.player_limit.available_permits() != 0 && !have_issued_disconnect {
+                self.broadcast.send(GameMessage::Disconnect)?;
+                have_issued_disconnect = true;
             }
         }
 
@@ -79,6 +99,7 @@ impl PlayerHandle {
                     println!("Thread #{id} sending \"Ping\" to game...");
                     self.ping(id).await?;
                 }
+                GameMessage::Disconnect => break,
             }
         }
 
@@ -95,5 +116,11 @@ impl PlayerHandle {
         }
 
         Ok(())
+    }
+}
+
+impl Drop for PlayerHandle {
+    fn drop(&mut self) {
+        let _ = self.sender.send(PlayerRequest::Disconnected);
     }
 }

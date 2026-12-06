@@ -11,7 +11,7 @@ pub struct Game<GMsg: Clone, PMsg> {
 
 impl<GMsg: Clone, PMsg> Game<GMsg, PMsg> {
     pub fn new(
-        max_players: usize,
+        required_players: usize,
         broadcast_buf_cap: usize,
     ) -> (Arc<Self>, mpsc::UnboundedSender<PMsg>) {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -19,8 +19,8 @@ impl<GMsg: Clone, PMsg> Game<GMsg, PMsg> {
             Arc::new(Self {
                 broadcast: broadcast::channel(broadcast_buf_cap).0,
                 players: Arc::new(Mutex::new(rx)),
-                player_limit: Arc::new(Semaphore::new(max_players)),
-                barrier: Barrier::new(max_players + 1),
+                player_limit: Arc::new(Semaphore::new(required_players)),
+                barrier: Barrier::new(required_players + 1),
             }),
             tx,
         )

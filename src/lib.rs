@@ -1,10 +1,6 @@
-use anyhow::{Result, bail};
-use arrayvec::ArrayVec;
+use anyhow::Result;
 use std::sync::Arc;
 use tokio::sync::{Barrier, Mutex, broadcast, mpsc, oneshot};
-use tokio::task::JoinSet;
-
-type Player = Arc<Mutex<mpsc::Receiver<PlayerRequest>>>;
 
 #[derive(Debug, Copy, Clone)]
 pub enum GameMessage {
@@ -23,68 +19,44 @@ pub enum PlayerRequest {
 
 pub struct Game {
     broadcast: broadcast::Sender<GameMessage>,
-    players: Mutex<ArrayVec<Player, 2>>,
+    players: (
+        Arc<Mutex<mpsc::Receiver<PlayerRequest>>>,
+        mpsc::Sender<PlayerRequest>,
+    ),
     barrier: Barrier,
 }
 
 impl Game {
-    pub fn new() -> Self {
-        Self {
+    pub fn new() -> Arc<Self> {
+        let (tx, rx) = mpsc::channel(16);
+
+        Arc::new(Self {
             broadcast: broadcast::channel(16).0,
-            players: Mutex::new(ArrayVec::new()),
+            players: (Arc::new(Mutex::new(rx)), tx),
             barrier: Barrier::new(3),
-        }
+        })
     }
 
-    pub async fn join(
-        &self,
-        channel: (mpsc::Sender<PlayerRequest>, mpsc::Receiver<PlayerRequest>),
-    ) -> Result<PlayerHandle> {
-        let (tx, rx) = channel;
-        {
-            let mut lock = self.players.lock().await;
-            if lock.is_full() {
-                bail!("Game is full!");
-            } else {
-                lock.push(Arc::new(Mutex::new(rx)));
-            }
-        }
-
+    pub async fn join(&self) -> PlayerHandle {
         let broadcast = Mutex::new(self.broadcast.subscribe());
+        let sender = self.players.1.clone();
         self.barrier.wait().await;
 
-        Ok(PlayerHandle {
-            sender: tx,
-            broadcast,
-        })
+        PlayerHandle { sender, broadcast }
     }
 
     pub async fn handle_messages(&self) -> Result<()> {
         self.barrier.wait().await;
         self.broadcast.send(GameMessage::Ready)?;
 
-        let mut set = JoinSet::new();
-
-        {
-            for player in self.players.lock().await.iter() {
-                let player = player.clone();
-                set.spawn(async move {
-                    while let Some(msg) = player.lock().await.recv().await {
-                        match msg {
-                            PlayerRequest::Ping(resp) => {
-                                println!("Received ping from player!\nSending pong...");
-                                resp.send(GameResponse::Pong)
-                                    .map_err(|_| anyhow::anyhow!("Failed to send \"Pong\"!"))?;
-                            }
-                        }
-                    }
-
-                    Ok::<(), anyhow::Error>(())
-                });
+        while let Some(msg) = self.players.0.lock().await.recv().await {
+            match msg {
+                PlayerRequest::Ping(resp) => {
+                    println!("Received ping from player!\nSending pong...");
+                    resp.send(GameResponse::Pong).expect("Receiver closed!");
+                }
             }
         }
-
-        set.join_all().await;
 
         Ok(())
     }
@@ -101,7 +73,7 @@ impl PlayerHandle {
             match msg {
                 GameMessage::Ready => {
                     println!("Thread #{id} sending \"Ping\" to game...");
-                    self.ping(id).await?;
+                    self.ping(id).await.expect("Receiver closed!");
                 }
             }
         }

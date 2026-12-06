@@ -53,7 +53,7 @@ impl Game {
             match msg {
                 PlayerRequest::Ping(resp) => {
                     println!("Received ping from player!\nSending pong...");
-                    resp.send(GameResponse::Pong).expect("Receiver closed!");
+                    resp.send(GameResponse::Pong).map_err(|_| anyhow::anyhow!("Receiver closed!"))?;
                 }
             }
         }
@@ -73,7 +73,7 @@ impl PlayerHandle {
             match msg {
                 GameMessage::Ready => {
                     println!("Thread #{id} sending \"Ping\" to game...");
-                    self.ping(id).await.expect("Receiver closed!");
+                    self.ping(id).await?;
                 }
             }
         }

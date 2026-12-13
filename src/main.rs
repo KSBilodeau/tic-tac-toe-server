@@ -29,7 +29,7 @@ async fn main() -> Result<()> {
         set.spawn(async move {
             g1.handle_player_messages(GameMessage::Ready, async |_broadcast, msg| match msg {
                 PlayerRequest::Ping(sender) => {
-                    println!("Game received 'Pong'!");
+                    println!("Game received 'Ping'!");
                     sender
                         .send(GameResponse::Pong)
                         .map_err(|_| anyhow::anyhow!("Send error!"))?;

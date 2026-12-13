@@ -4,7 +4,7 @@ use tokio::sync::{Barrier, Mutex, OwnedSemaphorePermit, Semaphore, broadcast, mp
 
 pub struct Game<GMsg: Clone, PMsg> {
     broadcast: broadcast::Sender<GMsg>,
-    players: Arc<Mutex<mpsc::UnboundedReceiver<PMsg>>>,
+    players: Mutex<mpsc::UnboundedReceiver<PMsg>>,
     player_limit: Arc<Semaphore>,
     barrier: Barrier,
 }
@@ -18,7 +18,7 @@ impl<GMsg: Clone, PMsg> Game<GMsg, PMsg> {
         (
             Arc::new(Self {
                 broadcast: broadcast::channel(broadcast_buf_cap).0,
-                players: Arc::new(Mutex::new(rx)),
+                players: Mutex::new(rx),
                 player_limit: Arc::new(Semaphore::new(required_players)),
                 barrier: Barrier::new(required_players + 1),
             }),

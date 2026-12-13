@@ -23,7 +23,7 @@ async fn main() -> Result<()> {
     let mut set = JoinSet::new();
 
     {
-        let (game, sender) = Game::<GameMessage, PlayerRequest>::new(2, 16);
+        let game = Game::<GameMessage, PlayerRequest>::new(2, 16);
 
         let g1 = game.clone();
         set.spawn(async move {
@@ -44,9 +44,8 @@ async fn main() -> Result<()> {
 
         for _ in 0..2 {
             let g2 = game.clone();
-            let s1 = sender.clone();
             set.spawn(async move {
-                let player_handle = g2.join(s1).await?;
+                let player_handle = g2.join().await?;
                 player_handle
                     .handle_game_messages(async |sender, msg| match msg {
                         GameMessage::Ready => {

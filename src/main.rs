@@ -34,7 +34,7 @@ async fn main() -> Result<()> {
                         .send(GameResponse::Pong)
                         .map_err(|_| anyhow::anyhow!("Send error!"))?;
                     println!("Sending 'Pong'...");
-                    Ok(())
+                    Ok(true)
                 }
             })
             .await?;
@@ -60,7 +60,7 @@ async fn main() -> Result<()> {
                                 _ => unreachable!(),
                             }
 
-                            Ok(())
+                            Ok(false)
                         }
                     })
                     .await?;

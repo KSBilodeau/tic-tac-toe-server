@@ -41,7 +41,7 @@ impl<GMsg: Clone, PMsg> Game<GMsg, PMsg> {
     pub async fn handle_player_messages(
         &self,
         ready_message: GMsg,
-        on_message: impl AsyncFn(&broadcast::Sender<GMsg>, PMsg) -> Result<()>,
+        on_message: impl AsyncFn(&broadcast::Sender<GMsg>, PMsg) -> Result<bool>,
     ) -> Result<()> {
         self.barrier.wait().await;
         self.players.1.lock().await.take();
@@ -50,7 +50,9 @@ impl<GMsg: Clone, PMsg> Game<GMsg, PMsg> {
             .map_err(|e| anyhow::anyhow!("Send error: {e}"))?;
 
         while let Some(msg) = self.players.0.lock().await.recv().await {
-            on_message(&self.broadcast, msg).await?;
+            if !on_message(&self.broadcast, msg).await? {
+                break;
+            }
         }
 
         Ok(())
@@ -66,11 +68,15 @@ pub struct PlayerHandle<GMsg: Clone, PMsg> {
 impl<GMsg: Clone, PMsg> PlayerHandle<GMsg, PMsg> {
     pub async fn handle_game_messages(
         &self,
-        on_message: impl AsyncFn(&mpsc::UnboundedSender<PMsg>, GMsg) -> Result<()>,
+        on_message: impl AsyncFn(&mpsc::UnboundedSender<PMsg>, GMsg) -> Result<bool>,
     ) -> Result<()> {
         loop {
             let msg = self.broadcast.lock().await.recv().await?;
-            on_message(&self.sender, msg).await?;
+            if !on_message(&self.sender, msg).await? {
+                break;
+            }
         }
+
+        Ok(())
     }
 }
